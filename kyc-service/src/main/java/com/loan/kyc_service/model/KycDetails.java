@@ -31,4 +31,5 @@ public class KycDetails {
     private Boolean panVerified;
     private Boolean aadhaarVerified;
     private String verificationStatus;
+    private String verificationType;
 }

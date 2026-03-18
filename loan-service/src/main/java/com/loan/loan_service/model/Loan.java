@@ -17,5 +17,5 @@ public class Loan {
     private Double interestRate;
     private String status;
     private LocalDateTime createdAt;
-    private LocalDateTime updatedAt;
+//    private LocalDateTime updatedAt;
 }

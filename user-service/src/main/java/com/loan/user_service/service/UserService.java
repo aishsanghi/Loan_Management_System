@@ -1,12 +1,14 @@
 package com.loan.user_service.service;
 
-import com.loan.user_service.dto.ApplicationResponse;
+//import com.loan.user_service.dto.ApplicationResponse;
 import com.loan.user_service.dto.CustomerRequest;
+import com.loan.user_service.dto.KycPartialResponse;
 import com.loan.user_service.dto.KycServiceRequest;
 import com.loan.user_service.model.User;
+import com.loan.user_service.producer.KycCompleteVerifiProducer;
 import com.loan.user_service.repository.UserRepository;
 import lombok.extern.slf4j.Slf4j;
-import org.jspecify.annotations.Nullable;
+
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -21,11 +23,14 @@ public class UserService {
     @Autowired
     private RestTemplate restTemplate;
 
+    private final KycCompleteVerifiProducer kycCompleteVerifiProducer;
+
     @Value("${kyc.service.url}")
     private String kycServiceUrl;
 
-    public UserService(UserRepository repository) {
+    public UserService(UserRepository repository, KycCompleteVerifiProducer kycCompleteVerifiProducer) {
         this.repository = repository;
+        this.kycCompleteVerifiProducer = kycCompleteVerifiProducer;
     }
 
     public User getUserById(String userId) {
@@ -40,7 +45,7 @@ public class UserService {
     }
 
 
-    public ApplicationResponse processFullApplication(CustomerRequest request) {
+    public String processFullApplication(CustomerRequest request) {
 
         User existingUser = repository.findByEmail(request.getEmail());
         if (existingUser != null) {
@@ -62,7 +67,10 @@ public class UserService {
         user.setRateOfInterest(request.getLoanRequest().getRateOfInterest());
         user.setKycDetailsDto(request.getKycDetails());
         user.setLoanRequestDto(request.getLoanRequest());
+        user.setKycStatus("PENDING");
         User savedUser = repository.save(user);
+
+        String kycUrl = kycServiceUrl + "/kyc/partial/" + savedUser.getCustomerId();
 
         KycServiceRequest kycRequest = new KycServiceRequest();
         kycRequest.setUserId(savedUser.getCustomerId());
@@ -74,12 +82,34 @@ public class UserService {
                 kycRequest.getRequestedAmount(),
                 kycRequest.getTenureMonths());
 
-        String kycUrl = kycServiceUrl + "/kyc/submit-and-process/" + savedUser.getCustomerId();
+//        String kycUrl = kycServiceUrl + "/kyc/submit-and-process/" + savedUser.getCustomerId();
+        KycPartialResponse kycResponse;
         try {
-            return restTemplate.postForObject(kycUrl, kycRequest, ApplicationResponse.class);
+            kycResponse= restTemplate.postForObject(kycUrl, kycRequest, KycPartialResponse.class);
         } catch (Exception e) {
-            throw new RuntimeException("Application failed at KYC step: " + e.getMessage());
+            throw new RuntimeException("KYC Service call failed: " + e.getMessage());
         }
+
+        if (kycResponse == null ||
+                !"PARTIAL_VERIFICATION_COMPLETED".equals(kycResponse.getStatus())) {
+            savedUser.setKycStatus("REJECTED");
+            repository.save(savedUser);
+            throw new RuntimeException("KYC partial verification failed.");
+        }
+
+        savedUser.setKycStatus("PARTIAL_VERIFICATION_COMPLETED");
+        repository.save(savedUser);
+        log.info("Partial KYC done for userId: {}", savedUser.getCustomerId());
+
+        kycRequest.setUserId(savedUser.getCustomerId());
+        kycCompleteVerifiProducer.publishCompleteVerification(kycRequest);
+        log.info("User Service published complete verification event for userId: {}",
+                savedUser.getCustomerId());
+
+        // Step 5: Return immediately to Postman
+        return "Partial KYC verification completed. " +
+                "Complete verification is in progress via Kafka. " +
+                "Loan offer will be generated automatically once fully verified.";
     }
 
     public User registerUser(CustomerRequest request) {

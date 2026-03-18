@@ -5,4 +5,5 @@ import org.springframework.data.mongodb.repository.MongoRepository;
 
 public interface KycRepository extends MongoRepository<KycDetails, String> {
     KycDetails findByUserId(String userId);
+
 }
