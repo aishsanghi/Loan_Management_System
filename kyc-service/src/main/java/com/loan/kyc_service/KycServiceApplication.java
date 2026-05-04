@@ -5,11 +5,12 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 //import org.springframework.cloud.client.discovery.EnableDiscoveryClient;
 //import org.springframework.cloud.client.loadbalancer.LoadBalanced;
 import org.springframework.context.annotation.Bean;
+import org.springframework.kafka.annotation.EnableKafka;
 import org.springframework.scheduling.annotation.EnableAsync;
 import org.springframework.web.client.RestTemplate;
 
 @EnableAsync
-//@EnableDiscoveryClient
+@EnableKafka
 @SpringBootApplication
 public class KycServiceApplication {
 
@@ -17,9 +18,4 @@ public class KycServiceApplication {
 		SpringApplication.run(KycServiceApplication.class, args);
 	}
 
-    @Bean
-//    @LoadBalanced
-    public RestTemplate restTemplate() {
-        return new RestTemplate();
-    }
 }

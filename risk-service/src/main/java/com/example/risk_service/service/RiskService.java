@@ -5,8 +5,10 @@ import com.example.risk_service.dto.RiskResponse;
 import com.example.risk_service.dto.User;
 import com.example.risk_service.model.CityLivingCost;
 import com.example.risk_service.model.ExistingLoan;
+import com.example.risk_service.model.RiskAssessment;
 import com.example.risk_service.repository.CityLivingCostRepository;
 import com.example.risk_service.repository.ExistingLoanRepository;
+import com.example.risk_service.repository.RiskAssessmentRepository;
 import lombok.RequiredArgsConstructor;
 
 import lombok.extern.slf4j.Slf4j;
@@ -15,6 +17,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Mono;
 
+import java.time.LocalDateTime;
+
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -22,6 +26,7 @@ public class RiskService {
 
     private final ExistingLoanRepository existingLoanRepository;
     private final CityLivingCostRepository cityLivingCostRepository;
+    private final RiskAssessmentRepository riskAssessmentRepository;
 
     @Value("${user.service.url}")
     private String userServiceUrl;
@@ -71,7 +76,7 @@ public class RiskService {
                 .defaultIfEmpty(20000.0);
 
         return Mono.zip(existingEmiMono,cityCostMono)
-                .map(tuple->{
+                .flatMap(tuple->{
                     double existingEmis = tuple.getT1();
                     double costOfLiving = tuple.getT2();
                     double disposableIncome =monthlyIncome - costOfLiving - existingEmis - newEmi;
@@ -99,7 +104,20 @@ public class RiskService {
                                 disposableIncome, minimumRequired
                         ));
                     }
-                    return response;
+                    RiskAssessment assessment = new RiskAssessment();
+                    assessment.setUserId(userId);
+                    assessment.setMonthlyIncome(monthlyIncome);
+                    assessment.setCostOfLiving(costOfLiving);
+                    assessment.setExistingEmiTotal(existingEmis);
+                    assessment.setNewEmi(newEmi);
+                    assessment.setDisposableIncome(disposableIncome);
+                    assessment.setMinimumRequired(minimumRequired);
+                    assessment.setDecision(response.getDecision());
+                    assessment.setReason(response.getReason());
+                    assessment.setAssessedAt(LocalDateTime.now());
+
+                    return riskAssessmentRepository.save(assessment)
+                            .thenReturn(response);
                 });
     }
 

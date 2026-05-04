@@ -11,6 +11,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.reactive.function.client.WebClient;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -22,12 +23,16 @@ public class LoanService {
     private final LoanRepository loanRepository;
     private final LoanOfferRepository loanOfferRepository;
     private final RestTemplate restTemplate;
+    private final WebClient webClient = WebClient.create();
 
     @Value("${kyc.service.url}")
     private String kycServiceUrl;
 
     @Value("${user.service.url}")
     private String userServiceUrl;
+
+    @Value("${risk.service.url}")
+    private String riskServiceUrl;
 
     public ApplicationResponse generateLoanOffer(LoanRequest request) {
         log.info("=== LOAN REQUEST RECEIVED ===");
@@ -59,11 +64,39 @@ public class LoanService {
             throw new RuntimeException("User income details not found.");
         }
 
+        String riskUrl = riskServiceUrl + "/risk/assess/" + request.getUserId();
+        RiskResponse riskResponse;
+        try {
+            riskResponse = webClient.post()
+                    .uri(riskUrl)
+                    .retrieve()
+                    .bodyToMono(RiskResponse.class)
+                    .block();
+        } catch (HttpClientErrorException e) {
+            log.error("Risk service error: {}", e.getMessage());
+            throw new RuntimeException("Could not assess risk. Please try again.");
+        }
+
+        if (riskResponse == null) {
+            throw new RuntimeException("Risk assessment returned empty response.");
+        }
+        if ("REJECTED".equals(riskResponse.getDecision())) {
+            ApplicationResponse rejected = new ApplicationResponse();
+            rejected.setUserId(request.getUserId());
+            rejected.setLoanStatus("REJECTED");
+            rejected.setMessage("Loan rejected: " + riskResponse.getReason());
+
+            rejected.setRiskReason(riskResponse.getReason());
+            rejected.setDisposableIncome(riskResponse.getDisposableIncome());
+            return rejected;
+        }
+
+
         double eligibleAmount = calculateEligibleAmount(user.getAnnualIncome(), user.getEmploymentType());
         double offeredAmount = Math.min(request.getRequestedAmount(), eligibleAmount);
 
         double interestRate = calculateInterestRate(user.getAnnualIncome(), request.getTenureMonths());
-        double emi = calculateEMI(offeredAmount, interestRate, request.getTenureMonths());
+        double emi = riskResponse.getNewEmi();
 
         LoanOffer offer = new LoanOffer();
         offer.setUserId(request.getUserId());
@@ -87,12 +120,15 @@ public class LoanService {
         ApplicationResponse response = new ApplicationResponse();
         response.setOfferId(savedOffer.getId());
         response.setUserId(request.getUserId());
-        response.setLoanId(response.getLoanId());
+        response.setLoanId(savedLoan.getId());
         response.setOfferedAmount(offeredAmount);
         response.setInterestRate(interestRate);
         response.setTenureMonths(request.getTenureMonths());
         response.setEmiAmount(emi);
         response.setLoanStatus("OFFER_GENERATED");
+        response.setRiskReason(riskResponse.getReason());
+        response.setDisposableIncome(riskResponse.getDisposableIncome());
+
 
         if (request.getRequestedAmount() > eligibleAmount) {
             response.setMessage(String.format(
@@ -177,13 +213,6 @@ public class LoanService {
         if (tenure > 36) baseRate += 0.5;
 
         return baseRate;
-    }
-
-    private double calculateEMI(Double principal, Double annualRate, Integer months) {
-        double monthlyRate = annualRate / (12 * 100);
-        double emi = (principal * monthlyRate * Math.pow(1 + monthlyRate, months))
-                / (Math.pow(1 + monthlyRate, months) - 1);
-        return Math.round(emi * 100.0) / 100.0;
     }
 }
 

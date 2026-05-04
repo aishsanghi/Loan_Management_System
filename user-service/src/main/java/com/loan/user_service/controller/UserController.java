@@ -26,19 +26,6 @@ public class UserController {
         return ResponseEntity.ok(user);
     }
 
-    @PutMapping("/{userId}/kyc-status")
-    public ResponseEntity<?> updateKycStatus(
-            @PathVariable String userId,
-            @RequestBody Map<String, String> request) {
-
-        User updatedUser = service.updateKycStatus(userId, request.get("kycStatus"));
-        return ResponseEntity.ok(updatedUser);
-    }
-
-    @PostMapping("/register")
-    public ResponseEntity<?> register(@RequestBody CustomerRequest request) {
-        return ResponseEntity.ok(service.registerUser(request));
-    }
     @PostMapping("/apply")
     public ResponseEntity<?> applyForLoan(@RequestBody CustomerRequest customerRequest) {
         return ResponseEntity.ok(service.processFullApplication(customerRequest));

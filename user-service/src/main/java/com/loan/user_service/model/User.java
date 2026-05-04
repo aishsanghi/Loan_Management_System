@@ -8,6 +8,7 @@ import org.springframework.data.mongodb.core.mapping.Document;
 
 @Document(collection = "users")
 @Data
+
 public class User {
     @Id
     private String customerId;
@@ -15,6 +16,7 @@ public class User {
     private String email;
     private String phone;
     private String kycStatus;
+    private String Status;
     private Double annualIncome;
     private String employmentType;
     private String city;

@@ -1,8 +1,10 @@
 package com.loan.kyc_service.controller;
 
+import com.loan.kyc_service.dto.KycPartialResponse;
 import com.loan.kyc_service.dto.KycServiceRequest;
 import com.loan.kyc_service.model.KycDetails;
 import com.loan.kyc_service.service.KycService;
+
 import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -35,15 +37,11 @@ public class KycController {
         return ResponseEntity.ok(response);
     }
 
-    @PostMapping("/submit-and-process/{userId}")
-    public ResponseEntity<?> submitAndProcess(
+    @PostMapping("/partial/{userId}")
+    public ResponseEntity<KycPartialResponse> partialValidation(
             @PathVariable String userId,
             @RequestBody KycServiceRequest request) {
-        log.info("=== KYC CONTROLLER HIT ===");
-        log.info("Path userId: {}", userId);
-        log.info("Body requestedAmount: {}", request.getRequestedAmount());
-        log.info("Body tenureMonths: {}", request.getTenureMonths());
-        return ResponseEntity.ok(service.submitAndProcess(userId, request));
+        return ResponseEntity.ok(service.partialValidation(userId, request));
     }
 
 }
