@@ -14,10 +14,13 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
 import org.springframework.web.reactive.function.client.WebClient;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import java.time.LocalDateTime;
+import java.util.Objects;
 
 @Slf4j
 @Service
@@ -31,7 +34,7 @@ public class RiskService {
     @Value("${user.service.url}")
     private String userServiceUrl;
 
-    private WebClient webClient=WebClient.create();
+    private final WebClient webClient = WebClient.create();
     public Mono<RiskResponse> assessRisk(String userId){
         return webClient.get()
                 .uri(userServiceUrl+"/users/"+userId)
@@ -59,16 +62,13 @@ public class RiskService {
                                         user.getRateOfInterest(),
                                         loanReq.getTenureMonths()
                                 );
-                                return performRiskAssessment(userId, user, monthlyIncome, newEmi, loanReq);
+                                return performRiskAssessment(userId, user, monthlyIncome, newEmi);
                             });
                 });
     }
 
-    private Mono<RiskResponse> performRiskAssessment(String userId, User user, double monthlyIncome, double newEmi, LoanRequestDto loanReq) {
-        Mono<Double> existingEmiMono = existingLoanRepository
-                .findByUserIdAndStatus(userId, "ACTIVE")
-                .map(ExistingLoan::getEmiAmt)
-                .reduce(0.0, Double::sum);
+    private Mono<RiskResponse> performRiskAssessment(String userId, User user, double monthlyIncome, double newEmi) {
+        Mono<Double> existingEmiMono = getExistingEmiTotal(userId, user);
 
         Mono<Double> cityCostMono = cityLivingCostRepository
                 .findByCity(user.getCity())
@@ -78,6 +78,7 @@ public class RiskService {
         return Mono.zip(existingEmiMono,cityCostMono)
                 .flatMap(tuple->{
                     double existingEmis = tuple.getT1();
+                    log.info("Existing EMI total for userId {} is {}", userId, existingEmis);
                     double costOfLiving = tuple.getT2();
                     double disposableIncome =monthlyIncome - costOfLiving - existingEmis - newEmi;
                     double minimumRequired = monthlyIncome * 0.10;
@@ -119,6 +120,41 @@ public class RiskService {
                     return riskAssessmentRepository.save(assessment)
                             .thenReturn(response);
                 });
+    }
+
+    private Mono<Double> getExistingEmiTotal(String userId, User user) {
+        Flux<ExistingLoan> phoneMatches = StringUtils.hasText(user.getPhone())
+                ? existingLoanRepository.findByPhoneAndStatus(user.getPhone(), "ACTIVE")
+                : Flux.empty();
+
+        Flux<ExistingLoan> emailMatches = StringUtils.hasText(user.getEmail())
+                ? existingLoanRepository.findByEmailAndStatus(user.getEmail(), "ACTIVE")
+                : Flux.empty();
+
+        Flux<ExistingLoan> contactMatches = Flux.merge(phoneMatches, emailMatches)
+                .distinct(this::existingLoanKey);
+
+        return contactMatches
+                .switchIfEmpty(existingLoanRepository.findByUserIdAndStatus(userId, "ACTIVE"))
+                .map(ExistingLoan::getEmiAmt)
+                .filter(emiAmt -> emiAmt != null)
+                .reduce(0.0, Double::sum);
+    }
+
+    private String existingLoanKey(ExistingLoan existingLoan) {
+        if (StringUtils.hasText(existingLoan.getId())) {
+            return existingLoan.getId();
+        }
+
+        return String.join("|",
+                Objects.toString(existingLoan.getUserId(), ""),
+                Objects.toString(existingLoan.getPhone(), ""),
+                Objects.toString(existingLoan.getEmail(), ""),
+                Objects.toString(existingLoan.getBankName(), ""),
+                Objects.toString(existingLoan.getLoanType(), ""),
+                Objects.toString(existingLoan.getLoanAmt(), ""),
+                Objects.toString(existingLoan.getEmiAmt(), "")
+        );
     }
 
     private double calculateEMI(Double principal, Double annualRate, Integer months) {

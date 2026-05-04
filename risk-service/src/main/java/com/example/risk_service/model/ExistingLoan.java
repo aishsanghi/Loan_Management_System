@@ -11,6 +11,8 @@ public class ExistingLoan {
     @Id
     private String Id;
     private String userId;
+    private String phone;
+    private String email;
     private String bankName;
     private String loanType;
     private String status;
